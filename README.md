@@ -170,6 +170,22 @@ go install .          # $GOBIN もしくは ~/go/bin に manabacli としてイ�
 sudo cp manabacli /usr/local/bin/
 ```
 
+## テスト
+
+```
+go test ./...
+```
+
+各コマンドを、テスト内の偽の manaba（`src/cmd/fakemanaba_test.go`）に対して実行して確かめます。
+外部と通信しないので、CI でも PR と main への push のたびに実行されます。
+
+本物の manaba の HTML が変わっていないかは、実サーバに対するテストで確かめます（CI では実行しません）。
+`env.sh` で `MANABA_USERNAME` と `MANABA_PASSWORD` を設定してから実行してください。
+
+```
+./live_test.sh
+```
+
 ## エラーと終了コード
 
 | 状況 | 終了コード | 出力先 |

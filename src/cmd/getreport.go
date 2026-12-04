@@ -5,11 +5,10 @@ package cmd
 
 import (
 	"fmt"
-	"net/http/cookiejar"
+	"maps"
+	"slices"
 
-	"manabacli/src/config"
 	"manabacli/src/logic"
-	"manabacli/src/manabaclient"
 
 	"github.com/spf13/cobra"
 )
@@ -19,18 +18,7 @@ var getreportCmd = &cobra.Command{
 	Short: "<URL>にはコースのレポートページのURLを指定してください. レポートの名前と提出先URLの一覧を取得します.",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		username, password, err := config.Load()
-		if err != nil {
-			return err
-		}
-
-		jar, err := cookiejar.New(nil)
-		if err != nil {
-			return err
-		}
-
-		client := manabaclient.Client{}
-		err = client.Login(jar, username, password)
+		jar, err := login()
 		if err != nil {
 			return err
 		}
@@ -41,8 +29,10 @@ var getreportCmd = &cobra.Command{
 			return err
 		}
 
-		for name, url := range reportNameToUrl {
-			fmt.Printf("%s -> %s\n", name, url)
+		// map の順番は実行ごとに変わるため, 名前順に並べて出力を毎回同じにする
+		names := slices.Sorted(maps.Keys(reportNameToUrl))
+		for _, name := range names {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s -> %s\n", name, reportNameToUrl[name])
 		}
 		return nil
 	},
