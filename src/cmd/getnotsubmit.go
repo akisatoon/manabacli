@@ -24,14 +24,14 @@ var getnotsubmitCmd = &cobra.Command{
 		}
 
 		if len(assignments) == 0 {
-			fmt.Println("未提出の課題はありません")
+			fmt.Fprintln(cmd.OutOrStdout(), "未提出の課題はありません")
 			return nil
 		}
 		for _, a := range assignments {
 			if a.Course == "" {
-				fmt.Printf("[%s] %s -> %s\n", a.Type, a.Title, a.Url)
+				fmt.Fprintf(cmd.OutOrStdout(), "[%s] %s -> %s\n", a.Type, a.Title, a.Url)
 			} else {
-				fmt.Printf("[%s] %s (%s) -> %s\n", a.Type, a.Title, a.Course, a.Url)
+				fmt.Fprintf(cmd.OutOrStdout(), "[%s] %s (%s) -> %s\n", a.Type, a.Title, a.Course, a.Url)
 			}
 		}
 		return nil

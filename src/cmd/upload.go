@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io"
 	"net/http/cookiejar"
 	"os"
 
@@ -24,7 +25,7 @@ var uploadCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		return uploadAll(jar, url, filePaths)
+		return uploadAll(cmd.OutOrStdout(), jar, url, filePaths)
 	},
 }
 
@@ -33,12 +34,12 @@ func init() {
 }
 
 // ファイルを順番にアップロード
-func uploadAll(jar *cookiejar.Jar, url string, filePaths []string) error {
+func uploadAll(out io.Writer, jar *cookiejar.Jar, url string, filePaths []string) error {
 	for _, filePath := range filePaths {
 		if err := manaba.UploadFile(jar, url, filePath); err != nil {
 			return fmt.Errorf("アップロードに失敗しました (%s): %v", filePath, err)
 		}
-		fmt.Printf("アップロードに成功しました: %s\n", filePath)
+		fmt.Fprintf(out, "アップロードに成功しました: %s\n", filePath)
 	}
 	return nil
 }

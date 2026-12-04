@@ -29,13 +29,13 @@ var submitCmd = &cobra.Command{
 		if err := manaba.DeleteAllFiles(jar, url); err != nil {
 			return fmt.Errorf("既存ファイルの削除に失敗しました: %v", err)
 		}
-		if err := uploadAll(jar, url, filePaths); err != nil {
+		if err := uploadAll(cmd.OutOrStdout(), jar, url, filePaths); err != nil {
 			return err
 		}
 		if err := logic.SubmitReport(jar, url); err != nil {
 			return err
 		}
-		fmt.Printf("提出に成功しました: %s\n", url)
+		fmt.Fprintf(cmd.OutOrStdout(), "提出に成功しました: %s\n", url)
 		return nil
 	},
 }

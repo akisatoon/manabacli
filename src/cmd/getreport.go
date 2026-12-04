@@ -28,7 +28,7 @@ var getreportCmd = &cobra.Command{
 		}
 
 		for name, url := range reportNameToUrl {
-			fmt.Printf("%s -> %s\n", name, url)
+			fmt.Fprintf(cmd.OutOrStdout(), "%s -> %s\n", name, url)
 		}
 		return nil
 	},
