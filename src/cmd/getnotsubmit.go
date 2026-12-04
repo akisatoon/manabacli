@@ -13,7 +13,7 @@ import (
 
 var getnotsubmitCmd = &cobra.Command{
 	Use:   "getnotsubmit",
-	Short: "未提出課題の一覧を, タイプ・タイトル・提出先URLの形式で取得します.",
+	Short: "未提出課題の一覧を, タイプ・タイトル・コース名・提出先URLの形式で取得します.",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		username, password, err := config.Load()
@@ -42,7 +42,11 @@ var getnotsubmitCmd = &cobra.Command{
 			return nil
 		}
 		for _, a := range assignments {
-			fmt.Printf("[%s] %s -> %s\n", a.Type, a.Title, a.Url)
+			if a.Course == "" {
+				fmt.Printf("[%s] %s -> %s\n", a.Type, a.Title, a.Url)
+			} else {
+				fmt.Printf("[%s] %s (%s) -> %s\n", a.Type, a.Title, a.Course, a.Url)
+			}
 		}
 		return nil
 	},
