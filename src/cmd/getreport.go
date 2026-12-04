@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"manabacli/src/logic"
 
@@ -27,8 +29,10 @@ var getreportCmd = &cobra.Command{
 			return err
 		}
 
-		for name, url := range reportNameToUrl {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s -> %s\n", name, url)
+		// map の順番は実行ごとに変わるため, 名前順に並べて出力を毎回同じにする
+		names := slices.Sorted(maps.Keys(reportNameToUrl))
+		for _, name := range names {
+			fmt.Fprintf(cmd.OutOrStdout(), "%s -> %s\n", name, reportNameToUrl[name])
 		}
 		return nil
 	},
