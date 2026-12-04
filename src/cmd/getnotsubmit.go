@@ -2,11 +2,8 @@ package cmd
 
 import (
 	"fmt"
-	"net/http/cookiejar"
 
-	"manabacli/src/config"
 	"manabacli/src/logic"
-	"manabacli/src/manabaclient"
 
 	"github.com/spf13/cobra"
 )
@@ -16,18 +13,7 @@ var getnotsubmitCmd = &cobra.Command{
 	Short: "未提出課題の一覧を, タイプ・タイトル・コース名・提出先URLの形式で取得します.",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		username, password, err := config.Load()
-		if err != nil {
-			return err
-		}
-
-		jar, err := cookiejar.New(nil)
-		if err != nil {
-			return err
-		}
-
-		client := manabaclient.Client{}
-		err = client.Login(jar, username, password)
+		jar, err := login()
 		if err != nil {
 			return err
 		}

@@ -3,10 +3,11 @@
 package logic
 
 import (
-	"manabacli/src/manabaclient"
 	"net/http/cookiejar"
 	"os"
 	"testing"
+
+	"github.com/akisatoon1/manaba"
 )
 
 func TestGetNotSubmittedAssignments(t *testing.T) {
@@ -21,8 +22,7 @@ func TestGetNotSubmittedAssignments(t *testing.T) {
 		t.Fatalf("Failed to create cookie jar: %v", err)
 	}
 
-	client := manabaclient.Client{}
-	err = client.Login(jar, username, password)
+	err = manaba.Login(jar, username, password)
 	if err != nil {
 		t.Fatalf("Login failed: %v", err)
 	}
