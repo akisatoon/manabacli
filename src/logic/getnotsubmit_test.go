@@ -33,6 +33,6 @@ func TestGetNotSubmittedAssignments(t *testing.T) {
 	}
 
 	for _, a := range assignments {
-		t.Logf("[%s] %s -> %s", a.Type, a.Title, a.Url)
+		t.Logf("[%s] %s (%s) -> %s", a.Type, a.Title, a.Course, a.Url)
 	}
 }
