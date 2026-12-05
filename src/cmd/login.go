@@ -18,7 +18,7 @@ func login() (*cookiejar.Jar, error) {
 	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
-		return nil, fmt.Errorf("Cookie ジャーの作成に失敗しました: %v", err)
+		return nil, fmt.Errorf("ログイン用の Cookie ジャーの作成に失敗しました: %v", err)
 	}
 	if err := manaba.Login(jar, username, password); err != nil {
 		return nil, fmt.Errorf("ログインに失敗しました: %v", err)
