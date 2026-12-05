@@ -6,7 +6,8 @@ import (
 	"net/http/cookiejar"
 	"os"
 
-	"github.com/akisatoon1/manaba"
+	"manabacli/src/logic"
+
 	"github.com/spf13/cobra"
 )
 
@@ -36,7 +37,7 @@ func init() {
 // ファイルを順番にアップロード
 func uploadAll(out io.Writer, jar *cookiejar.Jar, url string, filePaths []string) error {
 	for _, filePath := range filePaths {
-		if err := manaba.UploadFile(jar, url, filePath); err != nil {
+		if err := logic.UploadFile(jar, url, filePath); err != nil {
 			return fmt.Errorf("アップロードに失敗しました (%s): %v", filePath, err)
 		}
 		fmt.Fprintf(out, "アップロードに成功しました: %s\n", filePath)

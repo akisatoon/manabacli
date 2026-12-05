@@ -56,6 +56,13 @@ func GetNotSubmittedAssignments(jar *cookiejar.Jar) ([]Assignment, error) {
 func createAssignmentsFromHTML(doc *goquery.Document, base *url.URL) ([]Assignment, error) {
 	assignments := []Assignment{}
 
+	// 表がないときに「0件」と誤って返さないため, 想定どおりのページかを先に確かめる.
+	// 表はあって行がないときだけを「本当に 0 件」とみなす.
+	if doc.Find("table.stdlist").Length() == 0 {
+		return nil, fmt.Errorf("未提出課題一覧のページの形が想定と違います（一覧の表 table.stdlist が見つかりません）。" +
+			"manaba の画面が変わったか, 別のページが返された可能性があります")
+	}
+
 	// 一覧テーブルの各行は <td>タイプ</td><td><div class="myassignments-title"><a href="...">タイトル</a></div>
 	// <div class="mycourse-title"><a href="course_xxx">コース名</a></div></td>... という形.
 	// 見出し行 (class="title") は飛ばす.
