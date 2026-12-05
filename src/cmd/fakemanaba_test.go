@@ -276,5 +276,5 @@ func requireLogin(next http.HandlerFunc) http.HandlerFunc {
 
 func writeHTML(w http.ResponseWriter, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(w, "<html><head><meta charset=\"utf-8\"></head><body>"+body+"</body></html>")
+	_, _ = io.WriteString(w, "<html><head><meta charset=\"utf-8\"></head><body>"+body+"</body></html>")
 }
