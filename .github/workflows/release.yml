@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# 連続でマージされても、バージョン決定とタグ作成が並行しないようにする
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  # テストが通らないバイナリを公開しないため
+  test:
+    uses: ./.github/workflows/running-tests.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          # 前回のタグ以降のコミットを調べるため
+          fetch-depth: 0
+
+      - name: Decide next version
+        id: version
+        run: echo "tag=$(.github/scripts/next-version.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        if: steps.version.outputs.tag != ''
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build binary
+        if: steps.version.outputs.tag != ''
+        run: ./build.sh
+
+      - name: Create GitHub Release
+        if: steps.version.outputs.tag != ''
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: dist/manabacli

@@ -1,10 +1,10 @@
 name: Running Tests
 
 on:
-  push:
+  pull_request:
     branches: [main]
-  pull_request: 
-    branches: [main]
+  # main への push 時は release.yml から呼び出される
+  workflow_call:
 
 jobs:
   test:
@@ -12,10 +12,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      
+
       - name: Setup go
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      
+
       - run: go test ./...
