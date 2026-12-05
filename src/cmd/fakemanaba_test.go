@@ -17,6 +17,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -28,23 +30,37 @@ const (
 	reportUrl     = "https://room.chuo-u.ac.jp/ct/course_1_report_2"
 
 	// 提出ページにアップロード済みのファイルを削除するときに送られるフォームの名前
-	uploadedFileID = "RptSubmitFile_del_10"
+	uploadedFileID1 = "RptSubmitFile_del_10"
+	uploadedFileID2 = "RptSubmitFile_del_11"
+
+	// manaba の画面が変わったときやエラー時に返る, 想定外のページ
+	unexpectedPage = `<title>manaba</title><p>エラーが発生しました</p>`
 )
 
-// 偽 manaba が受け取った操作の記録. テストでコマンドが正しいリクエストを送ったかを確かめるために使う.
+// 偽 manaba の状態と, 受け取った操作の記録. テストでコマンドが正しいリクエストを送ったかを確かめるために使う.
 type fakeManaba struct {
+	files     []string // レポート提出ページにあるアップロード済みファイルの ID
+	nextID    int      // 次にアップロードされたファイルに付ける ID の番号
 	uploaded  []string // アップロードされたファイル名
 	deleted   []string // 削除されたアップロード済みファイルの ID
 	submitted bool     // 提出されたか
+
+	// 想定外の動きをさせるための設定. manaba の画面が変わったときやエラー画面が返ったときを再現する.
+	unexpectedPages bool // ログイン後のページをすべて想定外のページにする
+	noAssignments   bool // 一覧ページの表を空にする（本当に 0 件のとき）
+	ignoreUploads   bool // アップロードを受け付けても反映しない
+	ignoreDeletes   bool // 削除を受け付けても反映しない
+	ignoreSubmit    bool // 提出を受け付けても反映しない
 }
 
 // 偽 manaba を用意し, 設定ファイルにテスト用の認証情報を書く.
+// レポート提出ページには, アップロード済みのファイルが2つある状態から始める.
 // テストが終わると http.DefaultTransport は元に戻る.
 func newFakeManaba(t *testing.T) *fakeManaba {
 	t.Helper()
 	writeConfig(t, fakeUsername, fakePassword)
 
-	f := &fakeManaba{}
+	f := &fakeManaba{files: []string{uploadedFileID1, uploadedFileID2}, nextID: 20}
 	orig := http.DefaultTransport
 	http.DefaultTransport = handlerTransport{f.handler()}
 	t.Cleanup(func() { http.DefaultTransport = orig })
@@ -124,14 +140,25 @@ func (f *fakeManaba) handler() http.Handler {
 	})
 
 	// --- ログイン後のページ ---
-	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/course_1_report", requireLogin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/course_1_report", f.page(func(w http.ResponseWriter, r *http.Request) {
+		if f.noAssignments {
+			writeHTML(w, `<title>レポート</title><table class="stdlist"></table>`)
+			return
+		}
 		writeHTML(w, `<title>レポート</title>
 <table class="stdlist">
   <tr><td><h3 class="report-title"><a href="course_1_report_3">第2回レポート</a></h3></td></tr>
   <tr><td><h3 class="report-title"><a href="course_1_report_2">第1回レポート</a></h3></td></tr>
 </table>`)
 	}))
-	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/home_library_query", requireLogin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/home_library_query", f.page(func(w http.ResponseWriter, r *http.Request) {
+		if f.noAssignments {
+			writeHTML(w, `<title>未提出の課題</title>
+<table class="stdlist">
+  <tr class="title"><th>タイプ</th><th>タイトル</th></tr>
+</table>`)
+			return
+		}
 		writeHTML(w, `<title>未提出の課題</title>
 <table class="stdlist">
   <tr class="title"><th>タイプ</th><th>タイトル</th></tr>
@@ -150,14 +177,10 @@ func (f *fakeManaba) handler() http.Handler {
 	}))
 
 	// レポート提出ページ. アップロード・削除・提出はすべてこの URL への POST で行われる.
-	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/course_1_report_2", requireLogin(func(w http.ResponseWriter, r *http.Request) {
-		writeHTML(w, `<title>第1回レポート</title>
-<form>
-  <input type="hidden" name="SessionValue1" value="session-value">
-  <input class="inline" type="submit" name="`+uploadedFileID+`" value="削除">
-</form>`)
+	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/course_1_report_2", f.page(func(w http.ResponseWriter, r *http.Request) {
+		writeHTML(w, f.reportPage())
 	}))
-	mux.HandleFunc("POST room.chuo-u.ac.jp/ct/course_1_report_2", requireLogin(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST room.chuo-u.ac.jp/ct/course_1_report_2", f.page(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -166,21 +189,73 @@ func (f *fakeManaba) handler() http.Handler {
 			http.Error(w, "SessionValue1 がありません", http.StatusBadRequest)
 			return
 		}
+		// 削除ボタンの name がフォームにあれば, そのファイルの削除
+		deleteID := ""
+		for _, id := range f.files {
+			if r.MultipartForm.Value[id] != nil {
+				deleteID = id
+				break
+			}
+		}
 		switch {
 		case r.MultipartForm.File["RptSubmitFile"] != nil:
 			f.uploaded = append(f.uploaded, r.MultipartForm.File["RptSubmitFile"][0].Filename)
+			if !f.ignoreUploads {
+				f.files = append(f.files, fmt.Sprintf("RptSubmitFile_del_%d", f.nextID))
+				f.nextID++
+			}
 		case r.MultipartForm.Value["action_ReportStudent_commitdone"] != nil:
-			f.submitted = true
-		case r.MultipartForm.Value[uploadedFileID] != nil:
-			f.deleted = append(f.deleted, uploadedFileID)
+			if !f.ignoreSubmit {
+				f.submitted = true
+			}
+		case deleteID != "":
+			f.deleted = append(f.deleted, deleteID)
+			if !f.ignoreDeletes {
+				f.files = slices.DeleteFunc(f.files, func(id string) bool { return id == deleteID })
+			}
 		default:
-			http.Error(w, "想定していないフォームです", http.StatusBadRequest)
-			return
+			// 削除済みのファイルの削除など. 本物の manaba と同じく, エラーでも 200 でページを返す
 		}
-		writeHTML(w, `<title>第1回レポート</title>`)
+		writeHTML(w, f.reportPage())
 	}))
 
 	return mux
+}
+
+// レポート提出ページの HTML. manaba ライブラリとこのリポジトリのコードが読むフォームだけを書く.
+// 提出前はアップロード欄・ファイルの削除ボタン・提出ボタンがあり, 提出後は提出取消ボタンだけがある.
+func (f *fakeManaba) reportPage() string {
+	var b strings.Builder
+	b.WriteString(`<title>第1回レポート</title>
+<form>
+  <input type="hidden" name="SessionValue1" value="session-value">
+`)
+	if f.submitted {
+		b.WriteString(`  <input type="submit" name="action_ReportStudent_uncommitdone" value="提出取消(再提出する)">
+`)
+	} else {
+		b.WriteString(`  <input type="file" name="RptSubmitFile">
+  <input type="submit" name="action_ReportStudent_submitdone" value="アップロード">
+`)
+		for _, id := range f.files {
+			fmt.Fprintf(&b, "  <input class=\"inline\" type=\"submit\" name=\"%s\" value=\"削除\">\n", id)
+		}
+		b.WriteString(`  <input type="submit" name="action_ReportStudent_commitdone" value="提出">
+`)
+	}
+	b.WriteString(`</form>`)
+	return b.String()
+}
+
+// ログインが必要なページ. unexpectedPages のときは, 本来のページの代わりに想定外のページを返す.
+func (f *fakeManaba) page(next http.HandlerFunc) http.HandlerFunc {
+	return requireLogin(func(w http.ResponseWriter, r *http.Request) {
+		if f.unexpectedPages {
+			writeHTML(w, unexpectedPage)
+			return
+		}
+		next(w, r)
+	})
 }
 
 func loggedIn(r *http.Request) bool {

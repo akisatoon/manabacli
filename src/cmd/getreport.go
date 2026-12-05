@@ -29,6 +29,10 @@ var getreportCmd = &cobra.Command{
 			return err
 		}
 
+		if len(reportNameToUrl) == 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), "レポートはありません")
+			return nil
+		}
 		// map の順番は実行ごとに変わるため, 名前順に並べて出力を毎回同じにする
 		names := slices.Sorted(maps.Keys(reportNameToUrl))
 		for _, name := range names {

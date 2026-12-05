@@ -42,6 +42,12 @@ func GetReportNameToUrl(jar *cookiejar.Jar, reportListUrl string) (map[string]st
 func createReportNameToUrlFromHTML(doc *goquery.Document, base *url.URL) (map[string]string, error) {
 	reportNameToUrl := make(map[string]string)
 
+	// 表がないときに「0件」と誤って返さないため, 想定どおりのページかを先に確かめる.
+	if doc.Find("table.stdlist").Length() == 0 {
+		return nil, fmt.Errorf("レポート一覧のページの形が想定と違います（一覧の表 table.stdlist が見つかりません）。" +
+			"URL が違うか, manaba の画面が変わった可能性があります")
+	}
+
 	// レポート一覧テーブルの各行にある <h3 class="report-title"><a href="...">レポート名</a></h3> を拾う
 	var err error = nil
 	doc.Find("table.stdlist h3.report-title a").EachWithBreak(func(_ int, s *goquery.Selection) bool {

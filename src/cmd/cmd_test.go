@@ -98,9 +98,97 @@ func TestSubmit(t *testing.T) {
 		"アップロードに成功しました: "+files[0]+"\n"+
 			"提出に成功しました: "+reportUrl+"\n",
 		out)
-	assert.Equal(t, []string{uploadedFileID}, fake.deleted, "アップロード済みのファイルを削除する")
+	assert.Equal(t, []string{uploadedFileID1, uploadedFileID2}, fake.deleted, "アップロード済みのファイルをすべて削除する")
 	assert.Equal(t, []string{"report.pdf"}, fake.uploaded)
 	assert.True(t, fake.submitted)
+}
+
+// --- manaba の画面が想定と違うときに, 誤った結果を出さずにエラーにする ---
+
+func TestGetnotsubmit_NoAssignments(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.noAssignments = true
+
+	out, err := run("getnotsubmit")
+
+	require.NoError(t, err)
+	assert.Equal(t, "未提出の課題はありません\n", out)
+}
+
+func TestGetnotsubmit_UnexpectedPage(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.unexpectedPages = true
+
+	out, err := run("getnotsubmit")
+
+	require.ErrorContains(t, err, "ページの形が想定と違います")
+	assert.NotContains(t, out, "未提出の課題はありません")
+}
+
+func TestGetreport_NoReports(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.noAssignments = true
+
+	out, err := run("getreport", reportListUrl)
+
+	require.NoError(t, err)
+	assert.Equal(t, "レポートはありません\n", out)
+}
+
+func TestGetreport_UnexpectedPage(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.unexpectedPages = true
+
+	out, err := run("getreport", reportListUrl)
+
+	require.ErrorContains(t, err, "ページの形が想定と違います")
+	assert.NotContains(t, out, "レポートはありません")
+}
+
+func TestUpload_UnexpectedPage(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.unexpectedPages = true
+	files := createFiles(t, "report.pdf")
+
+	out, err := run("upload", reportUrl, files[0])
+
+	require.ErrorContains(t, err, "ページの形が想定と違います")
+	assert.NotContains(t, out, "アップロードに成功しました")
+	assert.Empty(t, fake.uploaded, "想定外のページにはアップロードしない")
+}
+
+func TestUpload_NotReflected(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.ignoreUploads = true
+	files := createFiles(t, "report.pdf")
+
+	out, err := run("upload", reportUrl, files[0])
+
+	require.ErrorContains(t, err, "ファイルが増えていません")
+	assert.NotContains(t, out, "アップロードに成功しました")
+}
+
+func TestSubmit_DeleteNotReflected(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.ignoreDeletes = true
+	files := createFiles(t, "report.pdf")
+
+	_, err := run("submit", reportUrl, files[0])
+
+	require.ErrorContains(t, err, "削除できませんでした")
+	assert.Empty(t, fake.uploaded, "古いファイルが残ったまま進めない")
+	assert.False(t, fake.submitted, "古いファイルが残ったまま提出しない")
+}
+
+func TestSubmit_NotReflected(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.ignoreSubmit = true
+	files := createFiles(t, "report.pdf")
+
+	out, err := run("submit", reportUrl, files[0])
+
+	require.ErrorContains(t, err, "提出済みになっていません")
+	assert.NotContains(t, out, "提出に成功しました")
 }
 
 func TestLogin_WrongPassword(t *testing.T) {

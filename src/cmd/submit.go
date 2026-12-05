@@ -5,7 +5,6 @@ import (
 
 	"manabacli/src/logic"
 
-	"github.com/akisatoon1/manaba"
 	"github.com/spf13/cobra"
 )
 
@@ -26,7 +25,7 @@ var submitCmd = &cobra.Command{
 		}
 
 		// 指定したファイルだけを提出するため, アップロード済みのファイルを先に削除する
-		if err := manaba.DeleteAllFiles(jar, url); err != nil {
+		if err := logic.DeleteAllFiles(jar, url); err != nil {
 			return fmt.Errorf("既存ファイルの削除に失敗しました: %v", err)
 		}
 		if err := uploadAll(cmd.OutOrStdout(), jar, url, filePaths); err != nil {
