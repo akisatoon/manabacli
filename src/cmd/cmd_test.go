@@ -103,6 +103,42 @@ func TestSubmit(t *testing.T) {
 	assert.True(t, fake.submitted)
 }
 
+func TestFetch(t *testing.T) {
+	newFakeManaba(t)
+
+	out, err := run("fetch", materialUrl)
+
+	require.NoError(t, err)
+	assert.Equal(t, materialContent, out, "バイナリを加工せずにそのまま出力する")
+}
+
+func TestFetch_Redirect(t *testing.T) {
+	newFakeManaba(t)
+
+	out, err := run("fetch", materialRedirectUrl)
+
+	require.NoError(t, err)
+	assert.Equal(t, materialContent, out, "リダイレクト先の内容を出力する")
+}
+
+func TestFetch_NotFound(t *testing.T) {
+	newFakeManaba(t)
+
+	out, err := run("fetch", "https://room.chuo-u.ac.jp/ct/not_exist")
+
+	require.ErrorContains(t, err, "404")
+	// 偽 manaba は 404 のときこの本文を返す. エラーページの中身をファイルに保存してしまわないよう, 出力しない
+	assert.NotContains(t, out, "404 page not found")
+}
+
+func TestFetch_NotAbsoluteUrl(t *testing.T) {
+	newFakeManaba(t)
+
+	_, err := run("fetch", "ct/course_1_page_5/lecture.pdf")
+
+	require.ErrorContains(t, err, "完全な URL で指定してください")
+}
+
 // --- manaba の画面が想定と違うときに, 誤った結果を出さずにエラーにする ---
 
 func TestGetnotsubmit_NoAssignments(t *testing.T) {

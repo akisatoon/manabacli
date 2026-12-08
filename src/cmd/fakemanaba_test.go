@@ -29,9 +29,16 @@ const (
 	reportListUrl = "https://room.chuo-u.ac.jp/ct/course_1_report"
 	reportUrl     = "https://room.chuo-u.ac.jp/ct/course_1_report_2"
 
+	// fetch で取得する資料ファイル. リダイレクトの先にある場合も試す
+	materialUrl         = "https://room.chuo-u.ac.jp/ct/course_1_page_5/lecture.pdf"
+	materialRedirectUrl = "https://room.chuo-u.ac.jp/ct/course_1_page_5/latest.pdf"
+
 	// 提出ページにアップロード済みのファイルを削除するときに送られるフォームの名前
 	uploadedFileID1 = "RptSubmitFile_del_10"
 	uploadedFileID2 = "RptSubmitFile_del_11"
+
+	// 資料ファイルの中身. バイナリが壊れずに届くかを確かめるため, NUL や UTF-8 として不正なバイトを含める
+	materialContent = "%PDF-1.4\x00\xff\xfe\x80binary\r\n"
 
 	// manaba の画面が変わったときやエラー時に返る, 想定外のページ
 	unexpectedPage = `<title>manaba</title><p>エラーが発生しました</p>`
@@ -217,6 +224,15 @@ func (f *fakeManaba) handler() http.Handler {
 			// 削除済みのファイルの削除など. 本物の manaba と同じく, エラーでも 200 でページを返す
 		}
 		writeHTML(w, f.reportPage())
+	}))
+
+	// --- 資料ファイル ---
+	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/course_1_page_5/lecture.pdf", requireLogin(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = io.WriteString(w, materialContent)
+	}))
+	mux.HandleFunc("GET room.chuo-u.ac.jp/ct/course_1_page_5/latest.pdf", requireLogin(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, materialUrl, http.StatusFound)
 	}))
 
 	return mux
