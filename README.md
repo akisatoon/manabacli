@@ -13,6 +13,7 @@
 | `submit` | 既存のアップロード済みファイルを削除し、指定ファイルをアップロードして提出します |
 | `getreport` | コースのレポートページから、レポート名と提出先 URL の一覧を取得します |
 | `getnotsubmit` | 未提出課題の一覧を、タイプ・タイトル・コース名・提出先 URL の形式で取得します |
+| `fetch` | ログインした状態で URL を取得し、内容をそのまま標準出力に書き出します（資料のダウンロードなど） |
 
 ### upload — ファイルをアップロードする
 
@@ -93,6 +94,28 @@ manabacli getnotsubmit
 [レポート] レポート課題１ (数値計算) -> https://manaba.example.ac.jp/ct/course_xxxx_report_yyyy
 [アンケート] 授業アンケート (情報理論) -> https://manaba.example.ac.jp/ct/course_xxxx_survey_yyyy
 ```
+
+### fetch — URL の内容を取得する
+
+ログインした状態で URL を取得し、届いた内容を加工せずに標準出力へ書き出します。
+manaba のページはログインが必要なので、curl などでは直接取得できません。その代わりに使います。
+
+```
+manabacli fetch <URL>
+```
+
+- `<URL>`: 取得する URL。`https://` から始まる完全な URL で指定します（`ct/course_xxxx` のような URL の一部は受け付けません）
+
+HTML のページならそのまま HTML が出ます。PDF・`.py`・`.c` などのファイルは、リダイレクトで保存できます。
+
+```
+manabacli fetch https://manaba.example.ac.jp/ct/course_xxxx_page > page.html
+manabacli fetch https://manaba.example.ac.jp/ct/xxxx/lecture3.pdf > lecture3.pdf
+```
+
+- ページの解析やファイル名の決定はしません。資料の URL を探すときは、ページの HTML を `fetch` で取得してリンクを読み取ってください（AI に任せる想定です）。
+- リダイレクトは自動でたどります。
+- ステータスが 200 以外のときは、標準出力に何も書かずにエラーで終了します（終了コード 1）。
 
 ## 認証情報の設定
 
@@ -195,4 +218,5 @@ go test ./...
 | ファイルが見つからない／ディレクトリ指定 | 1 | 標準エラー |
 | ログイン失敗（認証情報誤り等） | 1 | 標準エラー |
 | アップロード失敗 | 1 | 標準エラー |
+| fetch で取得失敗（200 以外・URL が不正） | 1 | 標準エラー |
 | 成功 | 0 | 標準出力 |
