@@ -33,9 +33,12 @@ const (
 	materialUrl         = "https://room.chuo-u.ac.jp/ct/course_1_page_5/lecture.pdf"
 	materialRedirectUrl = "https://room.chuo-u.ac.jp/ct/course_1_page_5/latest.pdf"
 
-	// 提出ページにアップロード済みのファイルを削除するときに送られるフォームの名前
-	uploadedFileID1 = "RptSubmitFile_del_10"
-	uploadedFileID2 = "RptSubmitFile_del_11"
+	// 提出ページにアップロード済みのファイル. ID は削除ボタンの name で, 削除するときに送られる
+	deleteButtonPrefix = "action_ReportStudent_datadelete_rptdata"
+	uploadedFileID1    = deleteButtonPrefix + "10"
+	uploadedFileID2    = deleteButtonPrefix + "11"
+	uploadedFileName1  = "old1.pdf"
+	uploadedFileName2  = "old2.pdf"
 
 	// 資料ファイルの中身. バイナリが壊れずに届くかを確かめるため, NUL や UTF-8 として不正なバイトを含める
 	materialContent = "%PDF-1.4\x00\xff\xfe\x80binary\r\n"
@@ -44,13 +47,19 @@ const (
 	unexpectedPage = `<title>manaba</title><p>エラーが発生しました</p>`
 )
 
+// レポート提出ページにあるアップロード済みファイル.
+type fakeFile struct {
+	id   string // 削除ボタンの name
+	name string
+}
+
 // 偽 manaba の状態と, 受け取った操作の記録. テストでコマンドが正しいリクエストを送ったかを確かめるために使う.
 type fakeManaba struct {
-	files     []string // レポート提出ページにあるアップロード済みファイルの ID
-	nextID    int      // 次にアップロードされたファイルに付ける ID の番号
-	uploaded  []string // アップロードされたファイル名
-	deleted   []string // 削除されたアップロード済みファイルの ID
-	submitted bool     // 提出されたか
+	files     []fakeFile // レポート提出ページにあるアップロード済みファイル
+	nextID    int        // 次にアップロードされたファイルに付ける ID の番号
+	uploaded  []string   // アップロードされたファイル名
+	deleted   []string   // 削除されたアップロード済みファイルの ID
+	submitted bool       // 提出されたか
 
 	// 想定外の動きをさせるための設定. manaba の画面が変わったときやエラー画面が返ったときを再現する.
 	unexpectedPages bool // ログイン後のページをすべて想定外のページにする
@@ -58,6 +67,7 @@ type fakeManaba struct {
 	ignoreUploads   bool // アップロードを受け付けても反映しない
 	ignoreDeletes   bool // 削除を受け付けても反映しない
 	ignoreSubmit    bool // 提出を受け付けても反映しない
+	hideFileNames   bool // アップロード済みファイルの名前を表示しない
 }
 
 // 偽 manaba を用意し, 設定ファイルにテスト用の認証情報を書く.
@@ -67,7 +77,10 @@ func newFakeManaba(t *testing.T) *fakeManaba {
 	t.Helper()
 	writeConfig(t, fakeUsername, fakePassword)
 
-	f := &fakeManaba{files: []string{uploadedFileID1, uploadedFileID2}, nextID: 20}
+	f := &fakeManaba{
+		files:  []fakeFile{{uploadedFileID1, uploadedFileName1}, {uploadedFileID2, uploadedFileName2}},
+		nextID: 20,
+	}
 	orig := http.DefaultTransport
 	http.DefaultTransport = handlerTransport{f.handler()}
 	t.Cleanup(func() { http.DefaultTransport = orig })
@@ -198,17 +211,18 @@ func (f *fakeManaba) handler() http.Handler {
 		}
 		// 削除ボタンの name がフォームにあれば, そのファイルの削除
 		deleteID := ""
-		for _, id := range f.files {
-			if r.MultipartForm.Value[id] != nil {
-				deleteID = id
+		for _, file := range f.files {
+			if r.MultipartForm.Value[file.id] != nil {
+				deleteID = file.id
 				break
 			}
 		}
 		switch {
 		case r.MultipartForm.File["RptSubmitFile"] != nil:
-			f.uploaded = append(f.uploaded, r.MultipartForm.File["RptSubmitFile"][0].Filename)
+			name := r.MultipartForm.File["RptSubmitFile"][0].Filename
+			f.uploaded = append(f.uploaded, name)
 			if !f.ignoreUploads {
-				f.files = append(f.files, fmt.Sprintf("RptSubmitFile_del_%d", f.nextID))
+				f.files = append(f.files, fakeFile{fmt.Sprintf("%s%d", deleteButtonPrefix, f.nextID), name})
 				f.nextID++
 			}
 		case r.MultipartForm.Value["action_ReportStudent_commitdone"] != nil:
@@ -218,7 +232,7 @@ func (f *fakeManaba) handler() http.Handler {
 		case deleteID != "":
 			f.deleted = append(f.deleted, deleteID)
 			if !f.ignoreDeletes {
-				f.files = slices.DeleteFunc(f.files, func(id string) bool { return id == deleteID })
+				f.files = slices.DeleteFunc(f.files, func(file fakeFile) bool { return file.id == deleteID })
 			}
 		default:
 			// 削除済みのファイルの削除など. 本物の manaba と同じく, エラーでも 200 でページを返す
@@ -253,8 +267,20 @@ func (f *fakeManaba) reportPage() string {
 		b.WriteString(`  <input type="file" name="RptSubmitFile">
   <input type="submit" name="action_ReportStudent_submitdone" value="アップロード">
 `)
-		for _, id := range f.files {
-			fmt.Fprintf(&b, "  <input class=\"inline\" type=\"submit\" name=\"%s\" value=\"削除\">\n", id)
+		for _, file := range f.files {
+			// 本物と同じく, アイコンだけのリンクとファイル名のリンクがある
+			href := "course_1_report_2_" + strings.TrimPrefix(file.id, deleteButtonPrefix) + "/" + file.name
+			fmt.Fprintf(&b, `  <a href="%s"><img src="/icon-file1.gif"></a>
+`, href)
+			if !f.hideFileNames {
+				fmt.Fprintf(&b, `  <a href="%s">%s</a>
+`, href, file.name)
+			}
+			fmt.Fprintf(&b, `  <span title='%s : この レポートファイルを削除しますか？'
+    ><input type=image
+      name="%s"
+      src="/button_delete.png" class="inline" title='削除'></span>
+`, file.name, file.id)
 		}
 		b.WriteString(`  <input type="submit" name="action_ReportStudent_commitdone" value="提出">
 `)

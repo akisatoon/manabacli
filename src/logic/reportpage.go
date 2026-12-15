@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
+	"regexp"
+	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/akisatoon1/manaba"
@@ -20,13 +22,18 @@ const (
 	cancelSubmitButton = "action_ReportStudent_uncommitdone" // 「提出取消(再提出する)」ボタン. 提出済みのときだけある
 )
 
-// 削除の繰り返し回数の上限. 削除が反映されないときに無限に繰り返さないため.
-const maxDeleteAttempts = 20
-
 // レポート提出ページの状態.
 type ReportPageState struct {
-	Submitted bool     // 提出済みか
-	FileIDs   []string // アップロード済みファイルの削除ボタンの name
+	Submitted bool           // 提出済みか
+	Files     []UploadedFile // アップロード済みファイル
+
+	sessionValue string // フォームを送るときに必要な, ページに埋め込まれた値
+}
+
+// アップロード済みのファイル.
+type UploadedFile struct {
+	ID   string // 削除ボタンの name
+	Name string // ページに表示されているファイル名. 読み取れなければ空
 }
 
 // レポート提出ページを取得し, 状態を返す.
@@ -75,37 +82,30 @@ func parseReportPageState(doc *goquery.Document) (ReportPageState, error) {
 	// manaba ライブラリと同じく, input.inline の name をアップロード済みファイルの ID とみなす
 	doc.Find("input.inline").Each(func(_ int, s *goquery.Selection) {
 		if name, ok := s.Attr("name"); ok {
-			state.FileIDs = append(state.FileIDs, name)
+			state.Files = append(state.Files, UploadedFile{ID: name, Name: findFileName(doc, name)})
 		}
 	})
+	state.sessionValue = doc.Find("input[name=SessionValue1]").First().AttrOr("value", "")
 	return state, nil
 }
 
-// アップロード済みのファイルをすべて削除し, 削除されたことを確かめる.
-// 削除が一部しか反映されない場合に備え, 減っていることを確かめながら, ファイルがなくなるまで繰り返す.
-func DeleteAllFiles(jar *cookiejar.Jar, reportUrl string) error {
-	for range maxDeleteAttempts {
-		state, err := GetReportPageState(jar, reportUrl)
-		if err != nil {
-			return err
-		}
-		if len(state.FileIDs) == 0 {
-			return nil
-		}
-		if err := manaba.DeleteAllFiles(jar, reportUrl); err != nil {
-			return fmt.Errorf("URL(%v) のファイル削除に失敗しました: %v", reportUrl, err)
-		}
-		after, err := GetReportPageState(jar, reportUrl)
-		if err != nil {
-			return err
-		}
-		if len(after.FileIDs) >= len(state.FileIDs) {
-			return fmt.Errorf("URL(%v) のアップロード済みファイルを削除できませんでした"+
-				"（削除後も %d 個残っています）。提出済みの場合は, 提出を取り消してから実行してください",
-				reportUrl, len(after.FileIDs))
-		}
+var trailingDigits = regexp.MustCompile(`[0-9]+$`)
+
+// 削除ボタンの name に対応するファイル名を返す. 見つからなければ空文字列を返す.
+// 削除ボタンの name の末尾の番号 (..._rptdata123) と, ファイルへのリンクの番号
+// (course_1_report_2_123/report.pdf) が同じことを使って対応づける.
+func findFileName(doc *goquery.Document, deleteButton string) string {
+	number := trailingDigits.FindString(deleteButton)
+	if number == "" {
+		return ""
 	}
-	return fmt.Errorf("URL(%v) のアップロード済みファイルを %d 回削除しても, なくなりませんでした", reportUrl, maxDeleteAttempts)
+	fileName := ""
+	doc.Find(fmt.Sprintf("a[href*=%q]", "_"+number+"/")).EachWithBreak(func(_ int, s *goquery.Selection) bool {
+		// 同じファイルへのリンクにはアイコンだけのものもあるので, 文字があるリンクを探す
+		fileName = strings.TrimSpace(s.Text())
+		return fileName == ""
+	})
+	return fileName
 }
 
 // ファイルを1つアップロードし, レポート提出ページのファイルが1つ増えたことを確かめる.
@@ -121,10 +121,10 @@ func UploadFile(jar *cookiejar.Jar, reportUrl string, filePath string) error {
 	if err != nil {
 		return err
 	}
-	if len(after.FileIDs) != len(before.FileIDs)+1 {
+	if len(after.Files) != len(before.Files)+1 {
 		return fmt.Errorf("アップロード後のページでファイルが増えていません（前: %d 個, 後: %d 個）。"+
 			"締切後や提出済みなどでアップロードできなかった可能性があります",
-			len(before.FileIDs), len(after.FileIDs))
+			len(before.Files), len(after.Files))
 	}
 	return nil
 }

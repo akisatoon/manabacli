@@ -17,6 +17,7 @@ import (
 // manabacli <args> を実行し, 標準出力の内容を返す.
 func run(args ...string) (string, error) {
 	var out bytes.Buffer
+	deleteAll = false // フラグの値は前の実行から残るので, 毎回初期値に戻す
 	rootCmd.SetArgs(args)
 	rootCmd.SetOut(&out)
 	rootCmd.SetErr(io.Discard)
@@ -101,6 +102,103 @@ func TestSubmit(t *testing.T) {
 	assert.Equal(t, []string{uploadedFileID1, uploadedFileID2}, fake.deleted, "アップロード済みのファイルをすべて削除する")
 	assert.Equal(t, []string{"report.pdf"}, fake.uploaded)
 	assert.True(t, fake.submitted)
+}
+
+func TestDelete(t *testing.T) {
+	fake := newFakeManaba(t)
+
+	out, err := run("delete", reportUrl, uploadedFileName2)
+
+	require.NoError(t, err)
+	assert.Equal(t, "削除に成功しました: "+uploadedFileName2+"\n", out)
+	assert.Equal(t, []string{uploadedFileID2}, fake.deleted, "指定したファイルだけを削除する")
+	assert.False(t, fake.submitted, "delete は提出しない")
+}
+
+func TestDelete_MultipleNames(t *testing.T) {
+	fake := newFakeManaba(t)
+
+	// 同じ名前を2回指定しても1回だけ削除する
+	out, err := run("delete", reportUrl, uploadedFileName2, uploadedFileName1, uploadedFileName2)
+
+	require.NoError(t, err)
+	assert.Equal(t,
+		"削除に成功しました: "+uploadedFileName2+"\n"+
+			"削除に成功しました: "+uploadedFileName1+"\n",
+		out)
+	assert.Equal(t, []string{uploadedFileID2, uploadedFileID1}, fake.deleted)
+}
+
+func TestDelete_All(t *testing.T) {
+	fake := newFakeManaba(t)
+
+	out, err := run("delete", reportUrl, "--all")
+
+	require.NoError(t, err)
+	assert.Equal(t,
+		"削除に成功しました: "+uploadedFileName1+"\n"+
+			"削除に成功しました: "+uploadedFileName2+"\n",
+		out)
+	assert.Equal(t, []string{uploadedFileID1, uploadedFileID2}, fake.deleted)
+}
+
+func TestDelete_AllNoFiles(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.files = nil
+
+	out, err := run("delete", reportUrl, "--all")
+
+	require.NoError(t, err)
+	assert.Equal(t, "アップロード済みのファイルはありません\n", out)
+}
+
+func TestDelete_TargetNotSpecified(t *testing.T) {
+	// 認証情報がなくても引数のエラーになる = ログインより前に止まる
+	t.Setenv("HOME", t.TempDir())
+
+	_, err := run("delete", reportUrl)
+
+	require.ErrorContains(t, err, "削除するファイル名を指定してください")
+}
+
+func TestDelete_NamesAndAll(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	_, err := run("delete", reportUrl, uploadedFileName1, "--all")
+
+	require.ErrorContains(t, err, "同時に指定できません")
+}
+
+func TestDelete_NameNotFound(t *testing.T) {
+	fake := newFakeManaba(t)
+
+	_, err := run("delete", reportUrl, uploadedFileName1, "not-exist.pdf")
+
+	require.ErrorContains(t, err, "not-exist.pdf はアップロードされていません")
+	require.ErrorContains(t, err, uploadedFileName1+"\n  "+uploadedFileName2, "アップロード済みのファイル名を表示する")
+	assert.Empty(t, fake.deleted, "1つでもファイルが無ければ何も削除しない")
+}
+
+func TestDelete_SameNameFiles(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.files = append(fake.files, fakeFile{deleteButtonPrefix + "12", uploadedFileName2})
+
+	_, err := run("delete", reportUrl, uploadedFileName1, uploadedFileName2)
+
+	require.ErrorContains(t, err, "1つに決まりません")
+	assert.Empty(t, fake.deleted)
+}
+
+func TestDelete_AlreadySubmitted(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.submitted = true
+
+	out, err := run("delete", reportUrl, "--all")
+
+	require.ErrorContains(t, err, "提出済み")
+	assert.NotContains(t, out, "アップロード済みのファイルはありません")
+	assert.Empty(t, fake.deleted)
+	assert.True(t, fake.submitted, "提出を勝手に取り消さない")
 }
 
 func TestFetch(t *testing.T) {
@@ -202,6 +300,36 @@ func TestUpload_NotReflected(t *testing.T) {
 
 	require.ErrorContains(t, err, "ファイルが増えていません")
 	assert.NotContains(t, out, "アップロードに成功しました")
+}
+
+func TestDelete_NotReflected(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.ignoreDeletes = true
+
+	out, err := run("delete", reportUrl, uploadedFileName1)
+
+	require.ErrorContains(t, err, "削除できませんでした")
+	assert.NotContains(t, out, "削除に成功しました")
+}
+
+func TestDelete_UnexpectedPage(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.unexpectedPages = true
+
+	out, err := run("delete", reportUrl, "--all")
+
+	require.ErrorContains(t, err, "ページの形が想定と違います")
+	assert.NotContains(t, out, "アップロード済みのファイルはありません")
+}
+
+func TestDelete_FileNameNotReadable(t *testing.T) {
+	fake := newFakeManaba(t)
+	fake.hideFileNames = true
+
+	_, err := run("delete", reportUrl, "--all")
+
+	require.ErrorContains(t, err, "名前を読み取れません")
+	assert.Empty(t, fake.deleted)
 }
 
 func TestSubmit_DeleteNotReflected(t *testing.T) {
